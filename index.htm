@@ -10,6 +10,15 @@
     <link href="https://fonts.googleapis.com/css2?family=Merriweather:wght@400;700&family=Cinzel+Decorative:wght@700&display=swap" rel="stylesheet">
     <script src="https://cdn.jsdelivr.net/npm/peerjs@1.5.5/dist/peerjs.min.js"></script>
     <style>
+        /* Bloqueia pull-to-refresh e rolagem elástica em Android, iPhone (iOS) e navegadores touch */
+        html, body {
+            overscroll-behavior: none;
+            overscroll-behavior-y: none;
+            -webkit-overflow-scrolling: auto;
+        }
+        #history-container, #all-dice-reveal, #lobby-wait-content, #settings-modal > div {
+            overscroll-behavior: contain;
+        }
         .loader {
             border-top-color: #e5a938;
             animation: spin 1s linear infinite;
@@ -211,7 +220,6 @@
             </div>
 
             <p id="lobby-message" class="text-center text-red-700 text-sm mt-4"></p>
-            <p class="text-center text-xs mt-3 text-[#4a2c2a]">Os jogadores precisam estar na mesma rede Wi-Fi. A internet é usada para iniciar a conexão entre os aparelhos.</p>
 
             <button id="how-to-play-btn" class="w-full bg-[#4a2c2a] text-white font-bold py-2 px-4 rounded-lg transition-transform transform hover:scale-105 shadow-md mt-6 border-b-4 border-[#2c1a1a]">Como Jogar</button>
             <button id="logout-btn" class="w-full mt-8 text-red-800 hover:text-red-600 text-sm transition duration-300 font-bold">Sair</button>
@@ -247,7 +255,7 @@
             <div id="game-view" class="hidden h-full w-full relative bg-[#3d2323]">
                 <div id="top-bar" class="fixed top-0 left-0 w-full px-4 bg-[#4a2c2a] text-[#f3e9d2] border-b-4 border-[#e5a938] shadow-lg z-30 flex justify-between items-center h-16">
                     <div class="w-8"></div>
-                    <div id="turn-info" class="flex-1 text-center text-2xl font-bold truncate font-title"></div>
+                    <div id="turn-info" class="flex-1 text-center text-lg sm:text-2xl font-bold truncate font-title text-[#e5a938]"></div>
                     <button id="settings-btn" class="text-[#e5a938] bg-[#4a2c2a] p-2 rounded-full shadow-lg hover:bg-[#5a3c3a] transition-colors duration-200">
                         <svg xmlns="http://www.w3.org/2000/svg" class="h-8 w-8" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
                             <path stroke-linecap="round" stroke-linejoin="round" d="M10.325 4.317c.426-1.756 2.924-1.756 3.35 0a1.724 1.724 0 002.573 1.066c1.543-.94 3.31.826 2.37 2.37a1.724 1.724 0 001.065 2.572c1.756.426 1.756 2.924 0 3.35a1.724 1.724 0 00-1.066 2.573c.94 1.543-.826 3.31-2.37 2.37a1.724 1.724 0 00-2.572 1.065c-.426 1.756-2.924 1.756-3.35 0a1.724 1.724 0 00-2.573-1.066c-1.543.94-3.31-.826-2.37-2.37a1.724 1.724 0 00-1.065-2.572c-1.756-.426-1.756-2.924 0-3.35a1.724 1.724 0 001.066-2.573c-.94-1.543.826-3.31 2.37-2.37.996.608 2.296.07 2.572-1.065z" />
@@ -389,6 +397,63 @@
     </div>
 
     <script>
+        // Bloqueia atalhos de atualizar no Windows/macOS (F5, Ctrl+R, Cmd+R, Ctrl+Shift+R, Cmd+Shift+R)
+        window.addEventListener('keydown', (e) => {
+            const key = (e.key || '').toLowerCase();
+            const isReloadShortcut =
+                e.key === 'F5' ||
+                ((e.ctrlKey || e.metaKey) && key === 'r');
+            if (isReloadShortcut) {
+                e.preventDefault();
+                e.stopPropagation();
+            }
+        }, { capture: true });
+
+        // Bloqueia gesto de puxar para atualizar (pull-to-refresh) no topo em Android e iPhone
+        let touchStartY = 0;
+        let touchStartScrollTop = 0;
+        let touchScrollableEl = null;
+
+        function findScrollableAncestor(el) {
+            let cur = el;
+            while (cur && cur !== document.body && cur !== document.documentElement) {
+                const style = window.getComputedStyle(cur);
+                const overflowY = style.overflowY;
+                if ((overflowY === 'auto' || overflowY === 'scroll') && cur.scrollHeight > cur.clientHeight) {
+                    return cur;
+                }
+                cur = cur.parentElement;
+            }
+            return null;
+        }
+
+        document.addEventListener('touchstart', (e) => {
+            if (!e.touches || e.touches.length !== 1) return;
+            touchStartY = e.touches[0].clientY;
+            touchScrollableEl = findScrollableAncestor(e.target);
+            touchStartScrollTop = touchScrollableEl ? touchScrollableEl.scrollTop : (window.scrollY || document.documentElement.scrollTop || 0);
+        }, { passive: true });
+
+        document.addEventListener('touchmove', (e) => {
+            if (!e.touches || e.touches.length !== 1) return;
+            const currentY = e.touches[0].clientY;
+            const pullingDown = currentY > touchStartY;
+            const atTop = touchScrollableEl
+                ? (touchScrollableEl.scrollTop <= 0 && touchStartScrollTop <= 0)
+                : ((window.scrollY || document.documentElement.scrollTop || 0) <= 0 && touchStartScrollTop <= 0);
+            if (pullingDown && atTop) {
+                e.preventDefault();
+            }
+        }, { passive: false });
+
+        // Aviso nativo ao tentar fechar/recarregar a aba durante partida ativa
+        window.addEventListener('beforeunload', (e) => {
+            if (gameStarted || currentRoom) {
+                e.preventDefault();
+                e.returnValue = '';
+            }
+        });
+
         let audioCtx = null;
         const SoundEngine = {
             bgMusic: null,
@@ -543,6 +608,7 @@
         const modalHostControls = document.getElementById('modal-host-controls');
         const endGameBtn = document.getElementById('end-game-btn');
         const gameView = document.getElementById('game-view');
+        const turnInfo = document.getElementById('turn-info');
         const playTurnBtnContainer = document.getElementById('play-turn-btn-container');
         const playTurnBtn = document.getElementById('play-turn-btn');
         const actionModalOverlay = document.getElementById('action-modal-overlay');
@@ -751,12 +817,10 @@
                     const ownMatches = botDice.filter(d => d === currentBid.face).length;
                     const otherDice = Math.max(0, totalDice - botDice.length);
 
-                    // Frequência esperada sem curingas: ~1/6 dos dados dos outros jogadores.
                     const expectedTotal = ownMatches + otherDice / 6;
                     const excessOverExpected = currentBid.quantity - expectedTotal;
                     const ratioToTotal = totalDice > 0 ? currentBid.quantity / totalDice : 1;
 
-                    // Probabilidade de duvidar cresce fortemente com apostas absurdas.
                     let challengeChance = 0.05;
                     if (currentBid.quantity > totalDice) {
                         challengeChance = 0.99;
@@ -768,7 +832,6 @@
                         challengeChance = 0.48;
                     }
 
-                    // Cravar só faz sentido quando a aposta está muito próxima do valor esperado.
                     const exactChance = Math.abs(excessOverExpected) <= 0.4 && totalDice >= 3 ? 0.14 : 0.01;
 
                     const roll = Math.random();
@@ -893,7 +956,6 @@
                 return;
             }
 
-            // Histórico unificado (lance mais recente no topo)
             historyMessages.innerHTML = '';
             const bidHistory = Array.isArray(gameState?.bidHistory) ? gameState.bidHistory : [];
             const bids = bidHistory.filter(item => item.type === 'bid');
@@ -928,6 +990,18 @@
             }
 
             const isMyTurn = currentUser.id === currentPlayer;
+            if (turnInfo) {
+                if (isMyTurn) {
+                    turnInfo.textContent = 'É a sua vez';
+                    turnInfo.className = 'flex-1 text-center text-lg sm:text-2xl font-bold truncate font-title text-[#e5a938]';
+                } else if (currentPlayer) {
+                    const currentTurnName = participantName(currentPlayer);
+                    turnInfo.textContent = `É a vez de ${currentTurnName}`;
+                    turnInfo.className = 'flex-1 text-center text-lg sm:text-2xl font-bold truncate font-title text-[#f3e9d2]';
+                } else {
+                    turnInfo.textContent = '';
+                }
+            }
             playTurnBtnContainer.classList.toggle('hidden', !isMyTurn);
             if (!isMyTurn) {
                 actionModalOverlay.classList.add('hidden');
@@ -1173,7 +1247,6 @@
             }
         }
 
-        // Modo contra o computador (1 a 10 bots)
         startBotGameBtn.addEventListener('click', async () => {
             if (!currentUser) { showToast('Informe seu nome primeiro.'); return; }
             const botCount = Math.min(10, Math.max(1, parseInt(botCountSelect.value, 10) || 1));
@@ -1248,7 +1321,7 @@
 
         leaveRoomBtn.addEventListener('click', leaveRoom);
         backToLobbyBtn.addEventListener('click', leaveRoom);
-        finalLeaveRoomBtn = document.getElementById('final-leave-room-btn');
+        const finalLeaveRoomBtn = document.getElementById('final-leave-room-btn');
         finalLeaveRoomBtn.addEventListener('click', leaveRoom);
 
         function updateBidUI() {
