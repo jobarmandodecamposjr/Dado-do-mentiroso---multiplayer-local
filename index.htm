@@ -230,7 +230,7 @@
                 </div>
             </form>
             <p id="lobby-message" class="text-center text-red-700 text-sm mt-4"></p>
-            <p class="text-center text-xs mt-3 text-[#4a2c2a]">Os jogadores precisam estar na mesma rede Wi-Fi. A internet é usada para iniciar a conexão entre os aparelhos.</p>
+            <p class="text-center text-xs mt-3 text-[#4a2c2a]">Os jogadores podem jogar juntos usando qualquer rede (Wi-Fi, 4G, 5G, Claro, Vivo, TIM, etc.).</p>
 
             <!-- Botão Como Jogar (NOVO) -->
             <button id="how-to-play-btn" class="w-full bg-[#4a2c2a] text-white font-bold py-2 px-4 rounded-lg transition-transform transform hover:scale-105 shadow-md mt-6 border-b-4 border-[#2c1a1a]">Como Jogar</button>
@@ -683,9 +683,6 @@
             };
         }
 
-
-
-
         // --- 2. REFERÊNCIAS DO DOM ---
         const loadingOverlay = document.getElementById('loading-overlay');
         const authView = document.getElementById('auth-view');
@@ -767,6 +764,36 @@
         let presences = {};
         let channelSubscribedAt = null; // Rastreia o tempo de inscrição para evitar condições de corrida
         let nextRoundTimeoutId = null; // Rastreia o temporizador para a próxima rodada automática
+
+        // Configuração de servidores STUN e TURN para atravessar redes móveis (4G/5G, Claro, Vivo, TIM, etc.)
+        const PEER_CONFIG = {
+            config: {
+                iceServers: [
+                    // Servidores STUN públicos (Google)
+                    { urls: 'stun:stun.l.google.com:19302' },
+                    { urls: 'stun:stun1.l.google.com:19302' },
+                    { urls: 'stun:stun2.l.google.com:19302' },
+                    { urls: 'stun:stun3.l.google.com:19302' },
+                    { urls: 'stun:stun4.l.google.com:19302' },
+                    // Servidores TURN gratuitos (OpenRelay Project) - Essenciais para redes móveis com CGNAT
+                    {
+                        urls: 'turn:openrelay.metered.ca:80',
+                        username: 'openrelayproject',
+                        credential: 'openrelayproject'
+                    },
+                    {
+                        urls: 'turn:openrelay.metered.ca:443',
+                        username: 'openrelayproject',
+                        credential: 'openrelayproject'
+                    },
+                    {
+                        urls: 'turn:openrelay.metered.ca:443?transport=tcp',
+                        username: 'openrelayproject',
+                        credential: 'openrelayproject'
+                    }
+                ]
+            }
+        };
 
         // --- 4. FUNÇÕES AUXILIARES ---
         function timeout(ms, message = 'A operação demorou muito e foi cancelada.') {
@@ -878,7 +905,6 @@
 
             const gameControlsContainer = document.getElementById('game-controls');
             gameControlsContainer.innerHTML = '';
-
 
             if (showLobby && isHost) {
                 const gameButton = document.createElement('button');
@@ -996,7 +1022,6 @@
             const { players, currentPlayer, currentBid, round, roundInfo, gameWinner } = gameState;
             const myPlayerState = players[currentUser.id];
 
-
             // 2. Lógica de Fases da Rodada (NOVO)
             const currentPhase = roundInfo.phase;
 
@@ -1100,7 +1125,6 @@
 
                 return; // Pausa a renderização do resto da UI do jogo
             }
-
 
             // 3. Atualiza a Barra do Topo
             const turnInfo = document.getElementById('turn-info');
@@ -1382,7 +1406,6 @@
             leaveRoomBtn.click();
         });
 
-
         endGameBtn.addEventListener('click', async () => {
             if (!currentUser || !currentRoom || currentUser.id !== currentRoom.creator_id) return;
 
@@ -1402,7 +1425,6 @@
                 toggleLoading(false);
             }
         });
-
 
         // --- 7. LÓGICA DAS SALAS (COM REALTIME) ---
         function handlePresenceSync(newState) {
@@ -1579,14 +1601,15 @@
                             return;
                         }
 
-                        const connectTimeout = setTimeout(() => reject(new Error('Não foi possível conectar à sala. Confira o código e a conexão com a internet.')), 15000);
+                        const connectTimeout = setTimeout(() => reject(new Error('Não foi possível conectar à sala. Confira o código e a conexão com a internet.')), 20000);
                         const fail = error => {
                             clearTimeout(connectTimeout);
                             callback('ERROR');
                             reject(error);
                         };
 
-                        peer = isHost ? new Peer(hostPeerId) : new Peer();
+                        // Passa PEER_CONFIG para usar os servidores STUN/TURN
+                        peer = isHost ? new Peer(hostPeerId, PEER_CONFIG) : new Peer(PEER_CONFIG);
                         peer.on('error', error => {
                             if (error.type === 'unavailable-id') {
                                 fail(new Error('Este código já está em uso. Tente criar outra sala.'));
@@ -1743,7 +1766,6 @@
                                 const winnerName = presences[gameWinner]?.[0]?.name || 'O Vencedor';
                                 roundMessage += `<br><br><strong class="text-amber-400 text-xl">${escapeHtml(winnerName.toUpperCase())} É O VENCEDOR!</strong>`;
                             }
-
 
                             const revealGameState = {
                                 ...gameState,
@@ -1954,7 +1976,6 @@
 
         leaveRoomBtn.addEventListener('click', leaveRoom);
 
-
         // --- 8. LÓGICA DE AÇÕES DO JOGO ---
 
         function updateBidUI() {
@@ -2014,7 +2035,6 @@
             updateBidUI();
         });
 
-
         bidBtn.addEventListener('click', async () => {
             if (!gameState || currentUser.id !== gameState.currentPlayer) return;
 
@@ -2045,11 +2065,9 @@
                 }
             }
 
-
             // Adiciona o lance ao histórico
             const newHistory = [...gameState.bidHistory];
             newHistory.push({ type: 'bid', playerId: currentUser.id, quantity, face });
-
 
                 const nextPlayerPresence = presences[nextPlayerId]?.[0];
                 const nextPlayerName = nextPlayerPresence?.name || nextPlayerPresence?.email || '...';
